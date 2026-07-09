@@ -1,6 +1,7 @@
 # bai_lam_ca_nhan
 # 1. Tên đề tài đề xuất
 Xây dựng hệ thống phân tích dữ liệu bán hàng và hỗ trợ ra quyết định sử dụng trí tuệ nhân tạo
+
 Tên tiếng Anh:
 Development of an AI-powered Sales Analytics and Decision Support System
 
@@ -62,51 +63,8 @@ Quản lý khách hàng
 Cập nhật kho
 
 # 5. Chức năng hệ thống
-Module xác thực
-Đăng nhập
-Đăng xuất
-Đổi mật khẩu
-Quên mật khẩu
-Module người dùng
-CRUD người dùng
-Phân quyền
-Module sản phẩm
-CRUD sản phẩm
-Quản lý danh mục
-Quản lý giá
-Quản lý tồn kho
-Module khách hàng
-CRUD khách hàng
-Lịch sử mua hàng
-Module đơn hàng
-Tạo đơn hàng
-Cập nhật trạng thái
-Thanh toán
-Hóa đơn
-Module Dashboard
-Doanh thu theo ngày
-Doanh thu theo tháng
-Top sản phẩm
-Top khách hàng
-Module AI
-Dự báo doanh thu
+<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/a5b3b92a-be45-4f0a-9111-6ac8aa55bd1c" />
 
-Input:
-
-Lịch sử bán hàng
-
-Output:
-
-Doanh thu 30 ngày tới
-Phân nhóm khách hàng
-
-Output:
-
-VIP
-Khách hàng trung thành
-Khách hàng mới
-Khách hàng có nguy cơ rời bỏ
-Gợi ý nhập hàng
 
 Ví dụ:
 
@@ -124,21 +82,26 @@ Doanh thu giảm đột ngột
 Đơn hàng tăng bất thường
 
 Một sản phẩm bán quá mạnh
-6. Yêu cầu phi chức năng
-Hiệu năng
+
+# 6. Yêu cầu phi chức năng
+
+### Hiệu năng
 Hỗ trợ 100 người dùng đồng thời.
-Bảo mật
+
+### Bảo mật
 JWT Authentication
 Mã hóa mật khẩu BCrypt
 Khả năng mở rộng
-Docker
+
+### Docker
 Microservice-ready
 Khả năng triển khai
 Ubuntu Server
 Nginx Reverse Proxy
 HTTPS
-7. Công nghệ dự kiến
-Thành phần	Công nghệ
+
+# 7. Công nghệ dự kiến
+### Thành phần	Công nghệ
 Frontend	React + Vite
 Backend	FastAPI
 Database	PostgreSQL
@@ -149,63 +112,7 @@ Deploy	Docker Compose
 Reverse Proxy	Nginx
 Server	Ubuntu
 Version Control	Git
-8. Kiến trúc hệ thống
-Người dùng
-    │
-React Frontend
-    │
-Nginx Reverse Proxy
-    │
-FastAPI Backend
-    │
-PostgreSQL Database
-    │
-AI Engine
-    │
-Dashboard
-9. Điểm ăn điểm với hội đồng
 
-✅ Có đầy đủ kiến thức Kỹ thuật phần mềm.
+# 8. Kiến trúc hệ thống
+<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/49b36492-328d-4d41-b5fa-614c906cbcee" />
 
-✅ Có AI và Khoa học dữ liệu.
-
-✅ Có Docker và triển khai thực tế.
-
-✅ Có Domain và HTTPS.
-
-✅ Có Dashboard doanh nghiệp.
-
-✅ Có API chuẩn RESTful.
-
-✅ Có thể trình diễn trực tiếp trên Internet.
-
-Nhiệm vụ của bạn trước khi sang bước tiếp theo
-
-Hãy trả lời 4 câu hỏi này:
-
-1.
-
-Bạn muốn làm theo hướng:
-
-A. Website quản lý bán hàng tổng quát
-B. Chuỗi cửa hàng thời trang (ví dụ giống DirtyCoins)
-C. Nhà sách
-D. Điện thoại - điện tử
-E. Khác
-2.
-Frontend bạn muốn dùng:
-React
-Vue
-HTML Template truyền thống
-3.
-Database:
-PostgreSQL
-SQL Server
-4
-Bạn muốn AI Chat hoạt động bằng:
-
-Gọi API GPT/Qwen
-Chỉ dùng Machine Learning nội bộ
-Kết hợp cả hai
-
-Sau khi bạn trả lời 4 câu hỏi này, chúng ta sẽ sang Giai đoạn 1.2: Phân tích Use Case và thiết kế sơ đồ hệ thống.
