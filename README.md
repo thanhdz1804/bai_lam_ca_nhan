@@ -88,7 +88,7 @@ Quản lý khách hàng
 Cập nhật kho
 
 # 5. Chức năng hệ thống
-<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/a5b3b92a-be45-4f0a-9111-6ac8aa55bd1c" />
+![anh](1.png)
 
 Ví dụ:
 
@@ -155,7 +155,7 @@ Server	Ubuntu
 Version Control	Git
 
 # 8. Kiến trúc hệ thống
-<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/49b36492-328d-4d41-b5fa-614c906cbcee" />
+![anh](2.png)
 
 
 # I. THIẾT KẾ HỆ THỐNG
@@ -180,7 +180,7 @@ Thiết kế API.
 Thiết kế kiến trúc thư mục dự án.
 
 ## 2.1 THIẾT KẾ CƠ SỞ DỮ LIỆU (ERD)
-<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/a47cd0a1-0ebf-407c-a8a7-9c43a2542548" />
+![anh](3.png)
 
 roles
   |
@@ -260,4 +260,100 @@ sales-ai-system/
 └── scripts/
 ```
 #### Class Diagram tổng thể (Overall Class Diagram)
-<img width="1850" height="690" alt="image" src="https://github.com/user-attachments/assets/98b63be1-aa95-4686-9d48-d5a6232cde1f" />
+![anh](4.png)
+
+#### Sequence Diagram — Quy trình tạo đơn hàng
+![anh](5.png)
+
+#### Activity Diagram — Tạo đơn hàng
+![anh](6.png)
+
+#### Sinh SQL tạo bảng
+
+Ví dụ cho PostgreSQL.
+```
+roles
+CREATE TABLE roles (
+    id SERIAL PRIMARY KEY,
+    role_name VARCHAR(50) UNIQUE NOT NULL,
+    description TEXT
+);
+users
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(100) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    full_name VARCHAR(255),
+    phone VARCHAR(20),
+    status BOOLEAN DEFAULT TRUE,
+    role_id INTEGER REFERENCES roles(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+customers
+CREATE TABLE customers (
+    id SERIAL PRIMARY KEY,
+    customer_code VARCHAR(50),
+    full_name VARCHAR(255),
+    phone VARCHAR(20),
+    loyalty_point INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+categories
+CREATE TABLE categories (
+    id SERIAL PRIMARY KEY,
+    category_name VARCHAR(255)
+);
+suppliers
+CREATE TABLE suppliers (
+    id SERIAL PRIMARY KEY,
+    supplier_name VARCHAR(255),
+    phone VARCHAR(20)
+);
+products
+CREATE TABLE products (
+    id SERIAL PRIMARY KEY,
+    product_code VARCHAR(50),
+    product_name VARCHAR(255),
+    price DECIMAL(15,2),
+    stock_quantity INTEGER,
+    reorder_level INTEGER,
+    category_id INTEGER REFERENCES categories(id),
+    supplier_id INTEGER REFERENCES suppliers(id)
+);
+orders
+CREATE TABLE orders (
+    id SERIAL PRIMARY KEY,
+    order_code VARCHAR(50),
+    customer_id INTEGER REFERENCES customers(id),
+    employee_id INTEGER REFERENCES users(id),
+    total_amount DECIMAL(15,2),
+    order_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    status VARCHAR(50)
+);
+order_items
+CREATE TABLE order_items (
+    id SERIAL PRIMARY KEY,
+    order_id INTEGER REFERENCES orders(id),
+    product_id INTEGER REFERENCES products(id),
+    quantity INTEGER,
+    unit_price DECIMAL(15,2),
+    subtotal DECIMAL(15,2)
+);
+inventory_transactions
+CREATE TABLE inventory_transactions (
+    id SERIAL PRIMARY KEY,
+    product_id INTEGER REFERENCES products(id),
+    quantity INTEGER,
+    transaction_type VARCHAR(50),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+audit_logs
+CREATE TABLE audit_logs (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id),
+    action VARCHAR(255),
+    table_name VARCHAR(255),
+    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
