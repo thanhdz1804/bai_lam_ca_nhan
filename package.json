@@ -1,0 +1,41 @@
+{
+  "name": "docclone-studio",
+  "version": "2.0.0",
+  "description": "Offline Desktop App: Chuyển ảnh sang Word/Excel chuẩn 99-100%, tự điền file mẫu, và Studio tạo Logo/Con dấu/Chữ ký",
+  "author": "DocClone Studio",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev:web": "vite --port 5173",
+    "dev:engine": "engine/.venv/bin/python engine/server.py",
+    "dev": "concurrently -n engine,vite,electron -c yellow,cyan,green \"npm run dev:engine\" \"vite --port 5173\" \"wait-on http://localhost:5173 http://127.0.0.1:18421/api/health && npm run build:electron && electron .\"",
+    "build:electron": "tsc -p tsconfig.node.json",
+    "build:icons": "engine/.venv/bin/python scripts/generate_app_icon.py",
+    "build:engine:unix": "cd engine && .venv/bin/pyinstaller --noconfirm --clean --distpath ../dist-engine --workpath ../build/pyinstaller-work build_engine.spec",
+    "build": "tsc -p tsconfig.json && vite build && npm run build:electron",
+    "package:win": "npm run build && electron-builder --win --x64",
+    "package:win:portable": "npm run build && electron-builder --win portable --x64",
+    "package:linux": "npm run build && electron-builder --linux",
+    "preview": "vite preview --port 5173"
+  },
+  "dependencies": {
+    "docx": "^9.16.2",
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.469.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "wait-on": "^8.0.1"
+  }
+}

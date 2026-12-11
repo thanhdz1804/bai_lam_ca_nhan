@@ -1,0 +1,1 @@
+# Keep optional bundled tesseract binaries out of git; placeholder ensures electron-builder extraResources directory exists

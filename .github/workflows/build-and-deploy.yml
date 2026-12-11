@@ -1,0 +1,95 @@
+name: Build Windows EXE & Deploy Web App
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  # 1. Deploy 100% Zero-Server Web App to GitHub Pages (khách hàng mở link dùng ngay, không cần cài Node/Python!)
+  deploy-web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & build static Web App
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  # 2. Build standalone Windows .exe Installer & Portable (đóng gói sẵn mọi thứ, khách hàng chỉ bấm 1 file .exe!)
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Tesseract OCR (vie+eng) on runner
+        shell: powershell
+        run: |
+          choco install tesseract --yes
+          $tessData = "C:\Program Files\Tesseract-OCR\tessdata"
+          New-Item -ItemType Directory -Force -Path $tessData | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/main/vie.traineddata" -OutFile "$tessData\vie.traineddata"
+          Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata" -OutFile "$tessData\eng.traineddata"
+
+      - name: Build standalone Windows .exe Installer & Portable
+        shell: powershell
+        run: |
+          .\scripts\build-windows.ps1
+
+      - name: Upload Windows .exe Installer & Portable Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DocClone-Studio-Windows-EXE
+          path: release/*.exe
+
+      - name: Attach Windows .exe to GitHub Release v2.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: powershell
+        run: |
+          $exes = Get-ChildItem -Path "release\*.exe" | ForEach-Object { $_.FullName }
+          if ($exes) {
+            gh release upload v2.0.0 @exes --clobber
+          }

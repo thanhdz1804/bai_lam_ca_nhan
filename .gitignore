@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+dist-engine/
+release/
+build/pyinstaller-work/
+engine/.venv/
+engine/**/__pycache__/
+*.pyc
+.DS_Store
+*.log
