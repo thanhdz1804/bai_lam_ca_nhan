@@ -20,7 +20,7 @@ Write-Host "==> [3/4] Tuy chon: Gom Tesseract OCR + goi Tieng Viet (vie+eng) vao
 $TessSrc = "C:\Program Files\Tesseract-OCR"
 if (Test-Path "$TessSrc\tesseract.exe") {
     New-Item -ItemType Directory -Force -Path "resources\tesseract\tessdata" | Out-Null
-    Copy-Item "$TessSrc\*.exe" "resources\tesseract\" -Force
+    Copy-Item "$TessSrc\tesseract.exe" "resources\tesseract\" -Force
     Copy-Item "$TessSrc\*.dll" "resources\tesseract\" -Force
     foreach ($langFile in @("eng.traineddata", "vie.traineddata", "osd.traineddata")) {
         if (Test-Path "$TessSrc\tessdata\$langFile") {
@@ -36,6 +36,7 @@ if (Test-Path "$TessSrc\tesseract.exe") {
 Write-Host "==> [4/4] Build React/Vite + Electron va dong goi file cai dat .exe..." -ForegroundColor Cyan
 npm install --no-audit --no-fund
 npm run build
-npx electron-builder --win --x64
+npx electron-builder --win --x64 --publish never
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "`n==> HOAN TAT! File cai dat .exe nam trong thu muc: $RootDir\release" -ForegroundColor Green
