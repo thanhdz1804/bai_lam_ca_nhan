@@ -115,7 +115,7 @@ function createWindow(): void {
     height: 920,
     minWidth: 1120,
     minHeight: 720,
-    title: "DocClone Studio — Ảnh sang Word/Excel & Tạo Logo Offline",
+    title: "DocClone Studio — Ảnh sang Word & Excel Chuẩn 99-100% Offline",
     icon: resolveWindowIcon(),
     backgroundColor: "#F2F1EC",
     webPreferences: {

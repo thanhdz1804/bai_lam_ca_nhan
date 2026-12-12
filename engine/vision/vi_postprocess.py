@@ -10,12 +10,19 @@ from .extractor import normalize_vi
 CANONICAL_PHRASES: list[str] = [
     "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
     "Độc lập - Tự do - Hạnh phúc",
+    "LỜI CẢM ƠN",
+    "LỜI MỞ ĐẦU",
+    "LỜI NÓI ĐẦU",
+    "MỤC LỤC",
+    "KẾT LUẬN VÀ KIẾN NGHỊ",
+    "TÀI LIỆU THAM KHẢO",
     "HÓA ĐƠN GIÁ TRỊ GIA TĂNG",
     "ĐƠN XIN NGHỈ PHÉP",
     "BẢNG BÁO GIÁ",
     "BIÊN BẢN BÀN GIAO",
     "HỢP ĐỒNG LAO ĐỘNG",
     "GIẤY ĐỀ NGHỊ THANH TOÁN",
+    "SƠ YẾU LÝ LỊCH",
     "PHIẾU THU",
     "PHIẾU CHI",
     "PHIẾU XUẤT KHO",
@@ -79,12 +86,16 @@ def postprocess_vietnamese_line(text: str) -> str:
     without ever altering authentic names, numbers, or custom values.
     """
     cleaned = re.sub(r"[ \t]{2,}", " ", text).strip()
+    cleaned = re.sub(r"\(\s+", "(", cleaned)
+    cleaned = re.sub(r"\s+\)", ")", cleaned)
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+    cleaned = re.sub(r"\b(Công\s+ty|Cty)\s+TN[Il1|]{2,3}\b", r"\1 TNHH", cleaned)
     if not cleaned:
         return cleaned
 
-    # 1. Whole-line match against standard Vietnamese document phrases (pick the BEST match, never first!)
+    # 1. Whole-line match against standard Vietnamese document headings (pick the BEST match, never first!)
     norm_line = normalize_vi(cleaned)
-    if len(norm_line) >= 8:
+    if 6 <= len(norm_line) <= 48:
         best_canon: str | None = None
         best_ratio = 0.0
         for canonical in CANONICAL_PHRASES:
@@ -102,7 +113,6 @@ def postprocess_vietnamese_line(text: str) -> str:
         kn = normalize_vi(key_part)
         if kn in CANONICAL_FIELD_KEYS:
             key_part = CANONICAL_FIELD_KEYS[kn]
-        # Clean common OCR artifact in numeric/ID values (e.g. '00l098' -> '001098' when mostly digits)
         v_stripped = val_part.strip()
         if re.fullmatch(r"[\dOolI.\-\s]{6,}", v_stripped) and sum(c.isdigit() for c in v_stripped) >= 5:
             v_stripped = v_stripped.replace("O", "0").replace("o", "0").replace("l", "1").replace("I", "1")

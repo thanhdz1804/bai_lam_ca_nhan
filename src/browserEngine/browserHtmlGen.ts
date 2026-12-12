@@ -22,11 +22,13 @@ function styleCss(st: TextStyle): string {
 
 function renderBlock(b: DocumentBlock): string {
   if (b.type === "paragraph" || b.type === "heading") {
+    const ti = b.first_line_indent_pt || 0;
+    const tiCss = ti > 0 && (b.style.align === "left" || b.style.align === "justify") ? `text-indent:${ti}pt;` : "";
     if (b.runs && b.runs.length > 1) {
       const inner = b.runs.map((r) => `<span style="${styleCss(r.style)}">${esc(r.text)}</span>`).join(" ");
-      return `<p style="margin:${b.space_before_pt}pt 0 ${b.space_after_pt}pt ${b.indent_left_pt}pt;line-height:${b.line_spacing};text-align:${b.style.align};">${inner}</p>`;
+      return `<p style="margin:${b.space_before_pt}pt 0 ${b.space_after_pt}pt ${b.indent_left_pt}pt;${tiCss}line-height:${b.line_spacing};text-align:${b.style.align};">${inner}</p>`;
     }
-    return `<p style="margin:${b.space_before_pt}pt 0 ${b.space_after_pt}pt ${b.indent_left_pt}pt;line-height:${b.line_spacing};${styleCss(b.style)}">${esc(b.text)}</p>`;
+    return `<p style="margin:${b.space_before_pt}pt 0 ${b.space_after_pt}pt ${b.indent_left_pt}pt;${tiCss}line-height:${b.line_spacing};${styleCss(b.style)}">${esc(b.text)}</p>`;
   }
   if (b.type === "divider") {
     return `<hr style="border:none;border-bottom:${b.line_thickness_pt}pt solid ${esc(b.line_color)};margin:4pt 0;"/>`;

@@ -129,7 +129,7 @@ def extract_structured_fields(layout: DocumentLayout) -> list[ExtractedField]:
     seen: set[tuple[str, str]] = set()
 
     def scan_text_line(text: str, conf: float, bbox=None) -> None:
-        segments = re.split(r"\s{3,}|;|\|", text)
+        segments = re.split(r"\r?\n|\s{3,}|;|\|", text)
         for seg in segments:
             seg = seg.strip()
             if ":" in seg:

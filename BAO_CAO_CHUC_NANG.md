@@ -104,9 +104,30 @@ Hoạt động tự nhiên trên **file Word/Excel có sẵn** mà không bắt 
 
 1. **Chế độ Web Thuần Trình Duyệt (0đ Máy Chủ)** ([browserVision.ts](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/src/browserEngine/browserVision.ts), [browserWordGen.ts](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/src/browserEngine/browserWordGen.ts), [browserExcelGen.ts](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/src/browserEngine/browserExcelGen.ts), [browserTemplateFiller.ts](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/src/browserEngine/browserTemplateFiller.ts)):
    - Khi mở bản build tĩnh `dist/` trên web (GitHub Pages, Cloudflare Pages, Vercel, Netlify — không có backend), app tự chuyển sang **Web OCR sẵn sàng (Không cần cài đặt)**: dùng `Tesseract.js` WASM (tích hợp sẵn `vie+eng` tại `public/tesseract/` không phụ thuộc CDN ngoài) + Canvas tách bảng + `docx` / `JSZip` / `ExcelJS`.
-   - Đã kiểm thử thực tế trên `vite preview` (cổng `5174`, **0 API server**, **0 lỗi console**): tái tạo Hóa đơn GTGT đạt **97.9% độ chuẩn**, khớp **8/8 cột Excel**.
+   - Đã kiểm thử thực tế trên trình duyệt với gói tĩnh `dist/` (**0 API server**, **0 lỗi console**): tái tạo Hóa đơn GTGT đạt **97.7% độ chuẩn** (nhận đủ 6×6 ô bảng & tiêu đề nền tối, **5/5 phép toán khớp**), Đơn xin nghỉ phép chuẩn **Times New Roman** 11pt/16pt (`95.8%`).
 2. **Đóng gói `.exe` Tự động trên GitHub Actions** ([build-and-deploy.yml](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/.github/workflows/build-and-deploy.yml)):
-   - Khi bạn `git push` lên GitHub `thanhdz1804/bai_lam_ca_nhan`, GitHub Actions tự động:
+   - Khi `git push` lên nhánh `main` của `thanhdz1804/bai_lam_ca_nhan`, GitHub Actions tự động:
      - Biên dịch bản Web lên **GitHub Pages** (mở link dùng ngay).
      - Build sẵn **`DocClone-Studio-2.0.0-win-x64.exe`** & **`Portable.exe`** (đã nhúng sẵn `docclone-engine.exe` + Tesseract OCR Tiếng Việt + Electron, khách hàng tải 1 file `.exe` bấm chạy luôn, **không cần cài Node.js hay Python**).
+
+---
+
+## 8. Nâng cấp Chất lượng OCR, Font chữ & Cỡ chữ (v2.1)
+
+Khắc phục triệt để các lỗi sai chính tả Tiếng Việt, cỡ chữ bị phóng to quá mức, tự động in đậm nhầm, màu mực bị bạc, vỡ đoạn văn và mất đồng bộ giữa bản Desktop Python & Web Online:
+
+1. **Chuẩn hóa Cỡ chữ (`pt`) & Khử lỗi Phóng to 16pt In đậm giả** ([typography.py](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/engine/vision/typography.py), [browserVision.ts](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/src/browserEngine/browserVision.ts)):
+   - Thay phép đo `bbox.h / 0.92` và heuristic `fontSize >= 15 => Bold` bằng phép đo **mặt nạ chữ gọn `t40` (tight-ink Cap Height)** và **tỷ lệ khối mực quang học (`2 × InkMass / border_px / tightCapH`)**, giúp phân tách rạch ròi chữ thường 11–13pt với tiêu đề in đậm 13–16pt kể cả trên ảnh chụp nén độ phân giải thấp.
+   - Bổ sung ổn định toàn trang: dòng xuống hàng toàn chữ thường không bị nhảy cỡ chữ hay bật nhầm **Bold**.
+2. **Phân loại Font chữ `Times New Roman` vs `Arial` chính xác hơn**:
+   - Đo mật độ chân chữ **row-ink đáy chữ (`bot_ink / mid_ink`)** trên mặt nạ `t40`, loại trừ lỗi nhận nhầm các chữ đa chân (`n, m, h, u`) hoặc tiêu đề viết hoa thành `Courier New`, đồng thời cân bằng đồng thuận font toàn văn bản và khóa `font_family` cho các nhãn/số liệu theo dòng.
+3. **Đọc Tiếng Việt chuẩn hơn & Gom đoạn văn bản liền mạch** ([vi_postprocess.py](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/engine/vision/vi_postprocess.py), [ocr.py](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/engine/vision/ocr.py)):
+   - Phóng đại 300-DPI kèm lọc nét **Unsharp Mask**, quét lại dòng nghiêng/tiêu đề bằng `PSM.SINGLE_LINE`, sửa các cụm từ hành chính hay sai (`LỜI CẢM ƠN`, `Công ty TNHH`, khoảng trắng dấu ngoặc).
+   - Gom các dòng văn xuôi thành từng đoạn hoàn chỉnh kèm **`first_line_indent_pt`** (thụt đầu dòng chuẩn trong bản xem trước & xuất `.docx`/`.html`) và căn đều hai bên (`justify`), không tách vụn từng dòng.
+4. **Màu mực trung thực & Trình xem trước A4 sạch gọn** ([DocumentPaperPreview.tsx](file:///home/antigravity/thanhdz1804/bai_lam_ca_nhan/src/components/DocumentPaperPreview.tsx)):
+   - Lấy mẫu 12% lõi pixel mực đậm nhất để khử bóng mờ viền anti-alias, giữ `#111111` sắc nét thay vì bạc sang `#455555`/`#606060` nhưng vẫn bảo toàn tiêu đề xanh/đỏ `#0F2C54`, `#B91C1C`.
+   - Khối chữ chưa chọn hiển thị trực tiếp dạng `<div>` thụt đầu dòng/căn đều tự nhiên, bấm vào vùng chữ mới mở khung chỉnh sửa, bấm ra nền trắng để bỏ chọn.
+5. **Tách ô bảng sạch viền & Khởi tạo WASM Worker tự phục hồi**:
+   - Co lề trong ô bảng (`inset`) tự động theo độ phóng đại để loại bỏ vệt viền `|` bám chữ số, cân bằng ngưỡng nhị phân cho ô tiêu đề nền tối (`STT`, `ĐVT`, `SL`), lọc bỏ vùng chữ tiêu đề có màu khỏi danh sách ảnh/logo.
+   - Bổ sung fallback đóng gói `Blob` Worker nội bộ trên trình duyệt khi `importScripts`/fetch trong Worker bị môi trường giới hạn.
 

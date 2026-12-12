@@ -67,6 +67,7 @@ class DocumentBlock(BaseModel):
     space_after_pt: float = 4.0
     line_spacing: float = 1.15
     indent_left_pt: float = 0.0
+    first_line_indent_pt: float = 0.0
     table: Optional[TableModel] = None
     line_color: str = "#222222"
     line_thickness_pt: float = 1.0

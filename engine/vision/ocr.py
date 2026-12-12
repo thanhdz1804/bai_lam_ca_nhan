@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from models import (
 )
 from .layout import DetectedTable, detect_layout_structures
 from .preprocess import cutout_visual_png_base64, encode_image_base64, preprocess_document_image
-from .typography import analyze_line_typography
+from .typography import LineStyleMetrics, analyze_line_typography, analyze_line_typography_detailed, quantize_font_size
 from .extractor import extract_structured_fields, extract_structured_tables
 from .vi_postprocess import audit_table_math, postprocess_table_cell, postprocess_vietnamese_line
 
@@ -44,7 +45,7 @@ class OCRLine:
 
 
 def _run_tesseract_words(img: np.ndarray, lang: str = "vie+eng", psm: int = 6) -> list[OCRWord]:
-    config = f"--oem 3 --psm {psm}"
+    config = f"--oem 3 --psm {psm} -c user_defined_dpi=300"
     data = pytesseract.image_to_data(
         img,
         lang=lang,
@@ -145,16 +146,18 @@ def _refine_line_ocr_if_needed(
     lang: str,
 ) -> OCRLine:
     """
-    For any line with < 92% OCR confidence or tricky punctuation, crop it cleanly,
-    upscale 2.2x with cubic interpolation, and re-run focused single-line OCR (psm=7).
-    Keep whichever yields higher confidence!
+    Re-crop and upscale any line with < 95% confidence or short heading lines (< 45 chars),
+    run focused PSM 7 single-line OCR, and keep the clearer result.
     """
-    if ln.avg_conf >= 92.5 and len(ln.text) >= 4:
+    is_short_title = len(ln.text.strip()) <= 45
+    if ln.avg_conf >= 95.0 and not is_short_title:
+        return ln
+    if ln.avg_conf >= 97.5 and len(ln.text) >= 4:
         return ln
 
     h_img, w_img = ocr_ready.shape[:2]
-    pad_x = 8
-    pad_y = 6
+    pad_x = 12
+    pad_y = 8
     x1 = max(0, ln.bbox.x - pad_x)
     y1 = max(0, ln.bbox.y - pad_y)
     x2 = min(w_img, ln.bbox.x + ln.bbox.w + pad_x)
@@ -166,19 +169,19 @@ def _refine_line_ocr_if_needed(
     if float(np.median(crop_gray)) < 130.0:
         crop_gray = 255 - crop_gray
 
-    bordered = cv2.copyMakeBorder(crop_gray, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
-    scale = 2.2 if bordered.shape[0] < 90 else 1.5
+    bordered = cv2.copyMakeBorder(crop_gray, 16, 16, 16, 16, cv2.BORDER_CONSTANT, value=255)
+    scale = 2.6 if bordered.shape[0] < 95 else 1.6
     upscaled = cv2.resize(bordered, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     words = _run_tesseract_words(upscaled, lang=lang, psm=7)
     if not words:
         return ln
 
     new_conf = sum(w.conf for w in words) / len(words)
-    if new_conf > ln.avg_conf + 1.5:
+    if new_conf > ln.avg_conf + 1.2:
         mapped_words: list[OCRWord] = []
         for w in words:
-            wx = int(round(w.bbox.x / scale)) - 12 + x1
-            wy = int(round(w.bbox.y / scale)) - 12 + y1
+            wx = int(round(w.bbox.x / scale)) - 16 + x1
+            wy = int(round(w.bbox.y / scale)) - 16 + y1
             mapped_words.append(
                 OCRWord(
                     text=w.text,
@@ -266,7 +269,7 @@ def _build_inline_runs(
         container_x=container_x,
         container_w=container_w,
         default_font_family=line_style.font_family,
-    ).model_copy(update={"align": line_style.align, "font_size": line_style.font_size})
+    ).model_copy(update={"font_family": line_style.font_family, "align": line_style.align, "font_size": line_style.font_size})
 
     right_style = analyze_line_typography(
         color_bgr=color_bgr,
@@ -277,7 +280,7 @@ def _build_inline_runs(
         container_x=container_x,
         container_w=container_w,
         default_font_family=line_style.font_family,
-    ).model_copy(update={"align": line_style.align, "font_size": line_style.font_size})
+    ).model_copy(update={"font_family": line_style.font_family, "align": line_style.align, "font_size": line_style.font_size})
 
     return [
         TextRun(
@@ -416,6 +419,183 @@ def _is_inside_any_table(bbox: BoundingBox, tables: list[DetectedTable]) -> bool
     return False
 
 
+_STRUCT_START_RE = re.compile(
+    r"^\s*(?:[-•+*▪–—]|\d+[.)]|\(\d+\)|[A-Za-z][.)]|Chú\s+ý\s*:|Lưu\s+ý\s*:|Ghi\s+chú\s*:|Kính\s+gửi\b|CỘNG\s+HÒA\b|Độc\s+lập\b)",
+    re.IGNORECASE,
+)
+_KEY_VAL_LINE_RE = re.compile(r"^[^:\n]{2,42}:\s+\S")
+
+
+def _is_all_caps_title(text: str) -> bool:
+    alphas = [c for c in text if c.isalpha()]
+    return len(alphas) >= 4 and sum(1 for c in alphas if c.isupper()) / len(alphas) >= 0.85
+
+
+def _join_wrapped_lines(lines: list[OCRLine]) -> str:
+    if not lines:
+        return ""
+    out = lines[0].text.strip()
+    for ln in lines[1:]:
+        nxt = ln.text.strip()
+        if not nxt:
+            continue
+        # Only strip soft end-of-line word-wrap hyphen if preceded by lowercase letter and continued lowercase
+        if len(out) >= 2 and out.endswith("-") and out[-2].islower() and nxt[0].islower():
+            out = out[:-1] + nxt
+        else:
+            out = f"{out} {nxt}"
+    return out
+
+
+def _flush_prose_group(
+    group: list[tuple[OCRLine, TextStyle, list[TextRun]]],
+    body_left_x: float,
+    body_right_x: float,
+    body_w: float,
+    content_x: int,
+    px_per_pt: float,
+) -> DocumentBlock:
+    if len(group) == 1:
+        ln, st, runs = group[0]
+        is_heading = (st.font_size >= 14.0 and st.bold) or (st.font_size >= 16.0) or (
+            st.align == "center" and st.bold and len(ln.text.strip()) <= 65
+        )
+        indent_px = max(0.0, ln.bbox.x - content_x)
+        first_ind = 0.0
+        left_ind = 0.0
+        if st.align in ("left", "justify") and indent_px > 14:
+            # Distinguishes indented short paragraph start vs full-block/centered indent
+            if len(ln.text.strip()) > 38 and indent_px <= px_per_pt * 48 and (body_left_x - content_x) < 14:
+                first_ind = round(indent_px / px_per_pt, 1)
+            else:
+                left_ind = round(indent_px / px_per_pt, 1)
+        return DocumentBlock(
+            id=f"blk_{uuid.uuid4().hex[:8]}",
+            type="heading" if is_heading else "paragraph",
+            bbox=ln.bbox,
+            text=ln.text,
+            runs=runs,
+            style=st,
+            indent_left_pt=left_ind,
+            first_line_indent_pt=first_ind,
+            space_after_pt=5.0 if is_heading else 3.5,
+        )
+
+    lns = [g[0] for g in group]
+    styles = [g[1] for g in group]
+    bx1 = min(l.bbox.x for l in lns)
+    by1 = min(l.bbox.y for l in lns)
+    bx2 = max(l.bbox.x + l.bbox.w for l in lns)
+    by2 = max(l.bbox.y + l.bbox.h for l in lns)
+    bbox = BoundingBox(x=bx1, y=by1, w=bx2 - bx1, h=by2 - by1)
+
+    cont_lefts = [l.bbox.x for l in lns[1:]]
+    para_left = float(np.median(cont_lefts)) if cont_lefts else float(lns[0].bbox.x)
+    left_ind = max(0.0, round((para_left - content_x) / px_per_pt, 1)) if (para_left - content_x) >= 12.0 else 0.0
+    first_px = lns[0].bbox.x - para_left
+    first_ind = round(first_px / px_per_pt, 1) if first_px >= max(10.0, lns[0].bbox.h * 0.55) else 0.0
+
+    # Check if non-final lines align cleanly to body_right_x -> justified prose paragraph
+    non_final = lns[:-1]
+    flush_right_hits = sum(
+        1 for l in non_final if abs((l.bbox.x + l.bbox.w) - body_right_x) <= max(24.0, body_w * 0.055)
+    )
+    has_full_width = any((l.bbox.x + l.bbox.w - para_left) >= body_w * 0.84 for l in non_final)
+    align_val = "justify" if (has_full_width and flush_right_hits >= max(1, len(non_final) * 0.5)) else "left"
+
+    base_st = styles[0].model_copy(update={"align": align_val})  # type: ignore[arg-type]
+    merged_text = _join_wrapped_lines(lns)
+    avg_conf = round(sum(l.avg_conf for l in lns) / len(lns), 1)
+
+    # Estimate natural line spacing from consecutive lines
+    y_steps = [lns[k + 1].bbox.y - lns[k].bbox.y for k in range(len(lns) - 1) if lns[k + 1].bbox.y > lns[k].bbox.y]
+    line_sp = 1.15
+    if y_steps:
+        med_step = float(np.median(y_steps))
+        em_px = max(8.0, base_st.font_size * px_per_pt * 1.16)
+        line_sp = round(max(1.05, min(1.38, med_step / em_px)), 2)
+
+    return DocumentBlock(
+        id=f"blk_{uuid.uuid4().hex[:8]}",
+        type="paragraph",
+        bbox=bbox,
+        text=merged_text,
+        runs=[TextRun(text=merged_text, style=base_st, bbox=bbox, confidence=avg_conf)],
+        style=base_st,
+        indent_left_pt=left_ind,
+        first_line_indent_pt=first_ind,
+        line_spacing=line_sp,
+        space_after_pt=4.5,
+    )
+
+
+def _should_merge_prose(
+    group: list[tuple[OCRLine, TextStyle, list[TextRun]]],
+    curr: tuple[OCRLine, TextStyle, list[TextRun]],
+    body_left_x: float,
+    body_right_x: float,
+    body_w: float,
+    median_vgap: float,
+) -> bool:
+    prev_ln, prev_st, prev_runs = group[-1]
+    curr_ln, curr_st, curr_runs = curr
+
+    # Headings, centered, right-aligned, or inline mixed Label: Value runs never merge into prose paragraphs
+    if prev_st.align in ("center", "right") or curr_st.align in ("center", "right"):
+        return False
+    if (prev_st.font_size >= 14.0 and prev_st.bold) or prev_st.font_size >= 16.0:
+        return False
+    if (curr_st.font_size >= 14.0 and curr_st.bold) or curr_st.font_size >= 16.0:
+        return False
+    if len(prev_runs) > 1 or len(curr_runs) > 1:
+        return False
+
+    # Typography must match cleanly
+    if (
+        prev_st.font_family != curr_st.font_family
+        or abs(prev_st.font_size - curr_st.font_size) > 1.0
+        or prev_st.bold != curr_st.bold
+        or prev_st.italic != curr_st.italic
+        or prev_st.color != curr_st.color
+    ):
+        return False
+
+    pt_txt = prev_ln.text.strip()
+    ct_txt = curr_ln.text.strip()
+    if not pt_txt or not ct_txt:
+        return False
+    if _is_all_caps_title(pt_txt) or _is_all_caps_title(ct_txt):
+        return False
+    if _STRUCT_START_RE.match(ct_txt) or _STRUCT_START_RE.match(pt_txt):
+        return False
+    if _KEY_VAL_LINE_RE.match(ct_txt):
+        return False
+    if _KEY_VAL_LINE_RE.match(pt_txt) and (prev_ln.bbox.w < body_w * 0.78 or ".." in pt_txt):
+        return False
+
+    # Vertical gap must look like normal line-wrapping rather than a paragraph break
+    vgap = curr_ln.bbox.y - (prev_ln.bbox.y + prev_ln.bbox.h)
+    if vgap < -prev_ln.bbox.h * 0.35 or vgap > max(16.0, prev_ln.bbox.h * 0.95):
+        return False
+    if median_vgap > 2.0 and vgap > median_vgap * 1.48 + 4.0:
+        return False
+
+    # Reference left edge of current paragraph (use line 1+ if group already has continuation lines, else body_left_x)
+    ref_left = float(np.median([g[0].bbox.x for g in group[1:]])) if len(group) >= 2 else body_left_x
+    if (curr_ln.bbox.x - ref_left) >= max(12.0, prev_ln.bbox.h * 0.65):
+        # Indented start of a NEW paragraph!
+        return False
+
+    # Previous line MUST have filled close enough to the right margin that curr's first word wouldn't fit on prev
+    first_w_px = curr_ln.words[0].bbox.w if curr_ln.words else max(24, prev_ln.bbox.h * 2)
+    space_rem = body_right_x - (prev_ln.bbox.x + prev_ln.bbox.w)
+    max_rem = max(first_w_px * 1.35 + prev_ln.bbox.h * 1.1, body_w * 0.14)
+    if space_rem > max_rem:
+        return False
+
+    return True
+
+
 def _build_columns_or_paragraphs(
     lines: list[tuple[OCRLine, TextStyle, list[TextRun]]],
     content_x: int,
@@ -425,7 +605,6 @@ def _build_columns_or_paragraphs(
     if not lines:
         return []
 
-    blocks: list[DocumentBlock] = []
     rows: list[list[tuple[OCRLine, TextStyle, list[TextRun]]]] = []
     for item in lines:
         ln, _, _ = item
@@ -441,11 +620,38 @@ def _build_columns_or_paragraphs(
         if not placed:
             rows.append([item])
 
+    # Estimate global body left & right bounds from single-column lines for accurate indentation + justify merging
+    single_lns = [r[0][0] for r in rows if len(r) == 1 and len(r[0][0].text.strip()) >= 12]
+    if single_lns:
+        body_left_x = float(np.percentile([l.bbox.x for l in single_lns], 20))
+        body_right_x = float(np.percentile([l.bbox.x + l.bbox.w for l in single_lns], 85))
+    else:
+        body_left_x = float(content_x)
+        body_right_x = float(content_x + content_w)
+    body_w = max(120.0, body_right_x - body_left_x)
+
+    vgaps = [
+        rows[k + 1][0][0].bbox.y - (rows[k][0][0].bbox.y + rows[k][0][0].bbox.h)
+        for k in range(len(rows) - 1)
+        if len(rows[k]) == 1 and len(rows[k + 1]) == 1
+    ]
+    pos_vgaps = [g for g in vgaps if 0 <= g <= 40]
+    median_vgap = float(np.median(pos_vgaps)) if pos_vgaps else 0.0
+
+    blocks: list[DocumentBlock] = []
+    prose_buf: list[tuple[OCRLine, TextStyle, list[TextRun]]] = []
+
+    def flush_buf() -> None:
+        if prose_buf:
+            blocks.append(_flush_prose_group(prose_buf, body_left_x, body_right_x, body_w, content_x, px_per_pt))
+            prose_buf.clear()
+
     i = 0
     while i < len(rows):
         row = sorted(rows[i], key=lambda item: item[0].bbox.x)
 
         if len(row) == 2:
+            flush_buf()
             left_col_items = [row[0]]
             right_col_items = [row[1]]
             split_x = (row[0][0].bbox.x + row[0][0].bbox.w + row[1][0].bbox.x) / 2.0
@@ -533,40 +739,48 @@ def _build_columns_or_paragraphs(
             continue
 
         if len(row) == 1:
-            ln, st, runs = row[0]
-        else:
-            combined_text = "    ".join(x[0].text for x in row)
-            bx1 = min(x[0].bbox.x for x in row)
-            by1 = min(x[0].bbox.y for x in row)
-            bx2 = max(x[0].bbox.x + x[0].bbox.w for x in row)
-            by2 = max(x[0].bbox.y + x[0].bbox.h for x in row)
-            ln = OCRLine(
-                text=combined_text,
-                words=[w for x in row for w in x[0].words],
-                bbox=BoundingBox(x=bx1, y=by1, w=bx2 - bx1, h=by2 - by1),
-                avg_conf=round(sum(x[0].avg_conf for x in row) / len(row), 1),
-            )
-            st = row[0][1]
-            runs = [TextRun(text=combined_text, style=st, bbox=ln.bbox, confidence=ln.avg_conf)]
+            entry = row[0]
+            if not prose_buf:
+                prose_buf.append(entry)
+            elif _should_merge_prose(prose_buf, entry, body_left_x, body_right_x, body_w, median_vgap):
+                prose_buf.append(entry)
+            else:
+                flush_buf()
+                prose_buf.append(entry)
+            i += 1
+            continue
 
+        flush_buf()
+        combined_text = "    ".join(x[0].text for x in row)
+        bx1 = min(x[0].bbox.x for x in row)
+        by1 = min(x[0].bbox.y for x in row)
+        bx2 = max(x[0].bbox.x + x[0].bbox.w for x in row)
+        by2 = max(x[0].bbox.y + x[0].bbox.h for x in row)
+        ln = OCRLine(
+            text=combined_text,
+            words=[w for x in row for w in x[0].words],
+            bbox=BoundingBox(x=bx1, y=by1, w=bx2 - bx1, h=by2 - by1),
+            avg_conf=round(sum(x[0].avg_conf for x in row) / len(row), 1),
+        )
+        st = row[0][1]
         is_heading = (st.font_size >= 14.0 and st.bold) or (st.font_size >= 16.0)
         indent_px = max(0, ln.bbox.x - content_x)
         indent_pt = round(indent_px / px_per_pt, 1) if st.align == "left" and indent_px > 18 else 0.0
-
         blocks.append(
             DocumentBlock(
                 id=f"blk_{uuid.uuid4().hex[:8]}",
                 type="heading" if is_heading else "paragraph",
                 bbox=ln.bbox,
                 text=ln.text,
-                runs=runs,
+                runs=[TextRun(text=combined_text, style=st, bbox=ln.bbox, confidence=ln.avg_conf)],
                 style=st,
                 indent_left_pt=indent_pt,
-                space_after_pt=3.5 if not is_heading else 5.0,
+                space_after_pt=5.0 if is_heading else 3.5,
             )
         )
         i += 1
 
+    flush_buf()
     return blocks
 
 
@@ -632,13 +846,14 @@ def analyze_document_image(
     margin_top_pt = max(18.0, min(85.0, round(content_y1 / px_per_pt, 1)))
     margin_bottom_pt = max(18.0, min(85.0, round((h - content_y2) / px_per_pt, 1)))
 
-    # 3. Typography analysis + dominant font detection + inline mixed run extraction
-    initial_styles: list[tuple[OCRLine, TextStyle]] = []
+    # 3. Typography analysis + document-wide body baseline stabilization + inline mixed run extraction
+    initial_metrics: list[tuple[OCRLine, LineStyleMetrics]] = []
     family_votes: Counter[str] = Counter()
+    times_prose_lines = 0
     all_confs: list[float] = []
 
     for ln in non_table_lines:
-        st = analyze_line_typography(
+        m = analyze_line_typography_detailed(
             color_bgr=prep.color_bgr,
             bbox=ln.bbox,
             text=ln.text,
@@ -647,17 +862,94 @@ def analyze_document_image(
             container_x=content_x1,
             container_w=content_w,
         )
-        initial_styles.append((ln, st))
-        if len(ln.text.strip()) >= 5:
-            family_votes[st.font_family] += len(ln.text.strip())
+        initial_metrics.append((ln, m))
+        txt_s = ln.text.strip()
+        if len(txt_s) >= 8:
+            family_votes[m.style.font_family] += len(txt_s)
+            alpha_c = sum(1 for c in txt_s if c.isalpha())
+            digit_c = sum(1 for c in txt_s if c.isdigit())
+            if (
+                m.style.font_family == "Times New Roman"
+                and not m.style.italic
+                and len(txt_s) >= 45
+                and alpha_c > digit_c * 3
+            ):
+                times_prose_lines += 1
         all_confs.append(ln.avg_conf)
 
     dominant_family = family_votes.most_common(1)[0][0] if family_votes else "Times New Roman"
+    total_votes = sum(family_votes.values()) or 1
+    times_ratio = family_votes.get("Times New Roman", 0) / float(total_votes)
+    if dominant_family == "Arial" and times_ratio >= 0.36 and times_prose_lines >= 3:
+        dominant_family = "Times New Roman"
+    dom_ratio = family_votes[dominant_family] / float(total_votes)
+
+    # Identify consensus body cap height and body stroke baseline across non-centered prose lines
+    body_candidates = [
+        (ln, m)
+        for ln, m in initial_metrics
+        if len(ln.text.strip()) >= 14 and m.style.align != "center" and not _is_all_caps_title(ln.text)
+    ]
+    dom_cap_factor = 0.735 if dominant_family == "Arial" else 0.695
+    if body_candidates:
+        weighted_caps = [m.cap_height_px for ln, m in body_candidates for _ in range(max(1, len(ln.text) // 15))]
+        body_cap_h = float(np.median(weighted_caps))
+        body_pt = quantize_font_size((body_cap_h / px_per_pt) / dom_cap_factor)
+        body_cluster_strokes = [
+            m.stroke_ap_ratio * (m.cap_height_px / max(body_cap_h, 1.0))
+            for _, m in body_candidates
+            if abs(m.cap_height_px - body_cap_h) <= body_cap_h * 0.18
+        ]
+        body_stroke_med = float(np.median(body_cluster_strokes)) if body_cluster_strokes else 0.105
+        body_raw_px_med = float(np.median([m.stroke_ap_ratio * m.cap_height_px for _, m in body_candidates]))
+    else:
+        body_cap_h = 0.0
+        body_pt = 12.0
+        body_stroke_med = 0.105
+        body_raw_px_med = 2.0
 
     stabilized_lines: list[tuple[OCRLine, TextStyle, list[TextRun]]] = []
-    for ln, st in initial_styles:
-        if len(ln.text.strip()) < 10 and st.font_family != dominant_family:
-            st = st.model_copy(update={"font_family": dominant_family})
+    for ln, m in initial_metrics:
+        st = m.style
+        updates: dict[str, object] = {}
+
+        # Short lines, ALL-CAPS headings (e.g. "CỘNG HÒA...", "LỜI CẢM ƠN"), or few-stem crops inherit dominant font
+        txt_s = ln.text.strip()
+        is_short_or_title = len(txt_s) < 28 or m.narrow_stem_count < 8 or _is_all_caps_title(ln.text)
+        if st.font_family != dominant_family and st.font_family != "Courier New" and is_short_or_title:
+            if dominant_family == "Times New Roman":
+                if len(txt_s) < 22 or dom_ratio >= 0.65 or times_prose_lines >= 2 or _is_all_caps_title(ln.text):
+                    updates["font_family"] = "Times New Roman"
+            elif m.serif_flare < 1.42 or m.narrow_stem_count < 12:
+                updates["font_family"] = dominant_family
+
+        has_upper = any(c.isupper() for c in ln.text)
+        raw_stroke_px = m.stroke_ap_ratio * m.cap_height_px
+        is_lowercase_wrap = (
+            not has_upper
+            and body_cap_h > 0
+            and (0.58 * body_cap_h <= m.cap_height_px <= 1.18 * body_cap_h)
+            and (raw_stroke_px <= body_raw_px_med * 1.24)
+            and st.align != "center"
+        )
+
+        # Lines inside the main body height band (or lowercase-only wrap tails) share exact body size & weight
+        if (body_cap_h > 0 and abs(m.cap_height_px - body_cap_h) <= body_cap_h * 0.18) or is_lowercase_wrap:
+            updates["font_size"] = body_pt
+            fam = str(updates.get("font_family", st.font_family))
+            if st.align in ("left", "justify") and fam != "Courier New":
+                updates["font_family"] = dominant_family
+            norm_mass = raw_stroke_px / max(body_cap_h, 1.0)
+            bold_cut = max(0.128, body_stroke_med * 1.24 if body_stroke_med < 0.120 else 0.128)
+            is_true_bold = (norm_mass >= bold_cut) or (norm_mass >= (bold_cut - 0.006) and m.hrun_ratio >= 0.172)
+            updates["bold"] = is_true_bold
+        elif st.align == "center" and _is_all_caps_title(ln.text):
+            if m.stroke_ap_ratio >= max(0.124, body_stroke_med * 1.15) or st.font_size >= body_pt + 2:
+                updates["bold"] = True
+
+        if updates:
+            st = st.model_copy(update=updates)
+
         runs = _build_inline_runs(
             ln=ln,
             line_style=st,
@@ -788,14 +1080,14 @@ def analyze_document_image(
             max_c = max((len(c) for c in b.columns), default=1)
             est_height_pt += max_c * 16.0
         else:
-            est_height_pt += max(14.0, b.style.font_size * 1.35)
+            est_height_pt += max(14.0, round(b.bbox.h / px_per_pt, 1))
 
     if est_height_pt > page_h_pt * 0.96:
-        squeeze = max(0.55, (page_h_pt * 0.90) / est_height_pt)
+        squeeze = max(0.75, (page_h_pt * 0.92) / est_height_pt)
         for b in blocks:
             b.space_before_pt = round(b.space_before_pt * squeeze, 1)
             b.space_after_pt = round(b.space_after_pt * squeeze, 1)
-            b.line_spacing = round(max(1.0, 1.15 * squeeze), 2)
+            b.line_spacing = round(max(1.02, (b.line_spacing or 1.15) * squeeze), 2)
 
     raw_text_lines: list[str] = []
     detected_fonts_set: list[str] = []

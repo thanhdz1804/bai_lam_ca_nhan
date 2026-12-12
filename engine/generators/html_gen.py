@@ -18,6 +18,8 @@ def _style_css(st: TextStyle) -> str:
 
 def _render_block_html(b: DocumentBlock) -> str:
     if b.type in ("paragraph", "heading"):
+        ti = getattr(b, "first_line_indent_pt", 0.0) or 0.0
+        ti_css = f"text-indent:{ti}pt;" if ti > 0 and b.style.align in ("left", "justify") else ""
         if b.runs and len(b.runs) > 1:
             inner = " ".join(
                 f"<span style=\"{_style_css(r.style)}\">{html.escape(r.text)}</span>"
@@ -25,11 +27,11 @@ def _render_block_html(b: DocumentBlock) -> str:
             )
             return (
                 f"<p style=\"margin:{b.space_before_pt}pt 0 {b.space_after_pt}pt {b.indent_left_pt}pt;"
-                f"line-height:{b.line_spacing};text-align:{b.style.align};\">{inner}</p>"
+                f"{ti_css}line-height:{b.line_spacing};text-align:{b.style.align};\">{inner}</p>"
             )
         return (
             f"<p style=\"margin:{b.space_before_pt}pt 0 {b.space_after_pt}pt {b.indent_left_pt}pt;"
-            f"line-height:{b.line_spacing};{_style_css(b.style)}\">{html.escape(b.text)}</p>"
+            f"{ti_css}line-height:{b.line_spacing};{_style_css(b.style)}\">{html.escape(b.text)}</p>"
         )
 
     if b.type == "divider":

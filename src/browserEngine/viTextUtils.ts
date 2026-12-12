@@ -37,12 +37,19 @@ export const SYNONYM_GROUPS: string[][] = [
 const CANONICAL_PHRASES: string[] = [
   "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
   "Độc lập - Tự do - Hạnh phúc",
+  "LỜI CẢM ƠN",
+  "LỜI MỞ ĐẦU",
+  "LỜI NÓI ĐẦU",
+  "MỤC LỤC",
+  "KẾT LUẬN VÀ KIẾN NGHỊ",
+  "TÀI LIỆU THAM KHẢO",
   "HÓA ĐƠN GIÁ TRỊ GIA TĂNG",
   "ĐƠN XIN NGHỈ PHÉP",
   "BẢNG BÁO GIÁ",
   "BIÊN BẢN BÀN GIAO",
   "HỢP ĐỒNG LAO ĐỘNG",
   "GIẤY ĐỀ NGHỊ THANH TOÁN",
+  "SƠ YẾU LÝ LỊCH",
   "NGƯỜI MUA HÀNG",
   "NGƯỜI BÁN HÀNG",
   "NGƯỜI LÀM ĐƠN",
@@ -159,11 +166,16 @@ export function similarityScore(normA: string, normB: string): number {
 }
 
 export function postprocessVietnameseLine(text: string): string {
-  const cleaned = text.replace(/[ \t]{2,}/g, " ").trim();
+  let cleaned = text.replace(/[ \t]{2,}/g, " ").trim();
+  cleaned = cleaned
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\b(Công\s+ty|Cty)\s+TN[Il1|]{2,3}\b/g, "$1 TNHH");
   if (!cleaned) return cleaned;
 
   const normLine = normalizeVi(cleaned);
-  if (normLine.length >= 8) {
+  if (normLine.length >= 6 && normLine.length <= 48) {
     let bestCanon: string | null = null;
     let bestRatio = 0;
     for (const canon of CANONICAL_PHRASES) {
@@ -350,7 +362,7 @@ export function extractStructuredFieldsFromLayout(layout: DocumentLayout): Extra
   };
 
   const scanLine = (text: string, conf: number) => {
-    for (const seg of text.split(/\s{3,}|;|\|/)) {
+    for (const seg of text.split(/\r?\n|\s{3,}|;|\|/)) {
       const s = seg.trim();
       if (!s.includes(":")) continue;
       const idx = s.indexOf(":");

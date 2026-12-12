@@ -83,6 +83,16 @@ export async function generateCloneDocxInBrowser(
           ? blk.runs.map((r, idx) => makeDocxRun(idx === 0 ? r.text : ` ${r.text}`, r.style))
           : [makeDocxRun(blk.text, blk.style)];
 
+      const hasLeftInd = blk.indent_left_pt > 0 && (blk.style.align === "left" || blk.style.align === "justify");
+      const hasFirstInd = (blk.first_line_indent_pt || 0) > 0 && (blk.style.align === "left" || blk.style.align === "justify");
+      const indentObj =
+        hasLeftInd || hasFirstInd
+          ? {
+              ...(hasLeftInd ? { left: ptToTwips(blk.indent_left_pt) } : {}),
+              ...(hasFirstInd ? { firstLine: ptToTwips(blk.first_line_indent_pt || 0) } : {}),
+            }
+          : undefined;
+
       children.push(
         new Paragraph({
           alignment: mapAlign(blk.style.align),
@@ -91,7 +101,7 @@ export async function generateCloneDocxInBrowser(
             after: ptToTwips(blk.space_after_pt),
             line: Math.round((blk.line_spacing || 1.15) * 240),
           },
-          indent: blk.indent_left_pt > 0 && blk.style.align === "left" ? { left: ptToTwips(blk.indent_left_pt) } : undefined,
+          indent: indentObj,
           children: runs,
         })
       );

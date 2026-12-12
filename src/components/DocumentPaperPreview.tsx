@@ -1,16 +1,48 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileEdit, Layers, Trash2 } from "lucide-react";
 import type { DocumentBlock, DocumentLayout, SelectionTarget, TableCellModel, TextStyle } from "../types/document";
 
-interface DocumentPaperPreviewProps {
-  layout: DocumentLayout;
-  selection: SelectionTarget;
-  onSelect: (sel: SelectionTarget) => void;
-  onUpdateBlockText: (blockId: string, text: string) => void;
-  onUpdateColumnItemText: (blockId: string, colIndex: number, itemId: string, text: string) => void;
-  onUpdateCellText: (blockId: string, row: number, col: number, text: string) => void;
-  onDeleteBlock?: (blockId: string) => void;
+interface AutoTextareaProps {
+  value: string;
+  lineHeight: number | string;
+  onChange: (val: string) => void;
+  autoFocus?: boolean;
+  textIndentPx?: number;
 }
+
+const AutoSizingTextarea: React.FC<AutoTextareaProps> = ({
+  value,
+  lineHeight,
+  onChange,
+  autoFocus,
+  textIndentPx = 0,
+}) => {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(18, el.scrollHeight)}px`;
+  }, [value, lineHeight, textIndentPx]);
+
+  useEffect(() => {
+    if (autoFocus && ref.current) {
+      ref.current.focus();
+    }
+  }, [autoFocus]);
+
+  return (
+    <textarea
+      ref={ref}
+      className="editable-textarea"
+      rows={1}
+      value={value}
+      style={{ lineHeight, textIndent: textIndentPx > 0 ? `${textIndentPx}px` : undefined }}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+};
 
 function cssFontFamily(family: string): string {
   switch (family) {
@@ -39,6 +71,16 @@ function styleToCss(style: TextStyle, scale: number): React.CSSProperties {
   };
 }
 
+interface DocumentPaperPreviewProps {
+  layout: DocumentLayout;
+  selection: SelectionTarget;
+  onSelect: (sel: SelectionTarget) => void;
+  onUpdateBlockText: (blockId: string, text: string) => void;
+  onUpdateColumnItemText: (blockId: string, colIndex: number, itemId: string, text: string) => void;
+  onUpdateCellText: (blockId: string, row: number, col: number, text: string) => void;
+  onDeleteBlock?: (blockId: string) => void;
+}
+
 export const DocumentPaperPreview: React.FC<DocumentPaperPreviewProps> = ({
   layout,
   selection,
@@ -63,38 +105,54 @@ export const DocumentPaperPreview: React.FC<DocumentPaperPreviewProps> = ({
   const renderEditableTextOrRuns = (
     block: DocumentBlock,
     isSelected: boolean,
-    onChange: (val: string) => void,
-    rowsHint: number
+    onChange: (val: string) => void
   ) => {
-    // When NOT currently focused/selected and block has mixed bold/color runs (e.g., "Họ và tên: Nguyễn Văn A"),
-    // display rich styled spans so the user immediately sees the exact mixed formatting!
-    if (!isSelected && block.runs && block.runs.length > 1) {
+    const canIndent = block.style.align === "left" || block.style.align === "justify";
+    const firstIndentPx = canIndent ? Math.max(0, (block.first_line_indent_pt || 0) * ptScale) : 0;
+
+    if (!isSelected) {
+      if (block.runs && block.runs.length > 1) {
+        return (
+          <div
+            style={{
+              lineHeight: block.line_spacing || 1.2,
+              textAlign: block.style.align,
+              textIndent: firstIndentPx > 0 ? `${firstIndentPx}px` : undefined,
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word",
+            }}
+          >
+            {block.runs.map((r, idx) => (
+              <span key={idx} style={styleToCss(r.style, ptScale)}>
+                {idx > 0 ? " " : ""}
+                {r.text}
+              </span>
+            ))}
+          </div>
+        );
+      }
       return (
         <div
           style={{
             lineHeight: block.line_spacing || 1.2,
             textAlign: block.style.align,
+            textIndent: firstIndentPx > 0 ? `${firstIndentPx}px` : undefined,
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",
           }}
         >
-          {block.runs.map((r, idx) => (
-            <span key={idx} style={styleToCss(r.style, ptScale)}>
-              {idx > 0 ? " " : ""}
-              {r.text}
-            </span>
-          ))}
+          {block.text || "\u00A0"}
         </div>
       );
     }
 
     return (
-      <textarea
-        className="editable-textarea"
-        rows={rowsHint}
+      <AutoSizingTextarea
         value={block.text}
-        style={{ lineHeight: block.line_spacing || 1.2 }}
-        onChange={(e) => onChange(e.target.value)}
+        lineHeight={block.line_spacing || 1.2}
+        textIndentPx={firstIndentPx}
+        autoFocus={isSelected}
+        onChange={onChange}
       />
     );
   };
@@ -243,6 +301,7 @@ export const DocumentPaperPreview: React.FC<DocumentPaperPreviewProps> = ({
           <article
             id="live-paper-preview"
             className="paper-sheet"
+            onClick={() => onSelect(null)}
             style={{
               width: `${paperWidthPx}px`,
               minHeight: `${Math.round(layout.page.height_pt * ptScale)}px`,
@@ -306,7 +365,10 @@ export const DocumentPaperPreview: React.FC<DocumentPaperPreviewProps> = ({
                         className="btn btn-icon"
                         style={{ position: "absolute", top: 4, right: 4 }}
                         title="Xóa vùng ảnh/con dấu này"
-                        onClick={() => onDeleteBlock(block.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteBlock(block.id);
+                        }}
                       >
                         <Trash2 size={12} />
                       </button>
@@ -360,8 +422,7 @@ export const DocumentPaperPreview: React.FC<DocumentPaperPreviewProps> = ({
                               {renderEditableTextOrRuns(
                                 item,
                                 isSel,
-                                (val) => onUpdateColumnItemText(block.id, colIdx, item.id, val),
-                                Math.max(1, Math.ceil(item.text.length / 44))
+                                (val) => onUpdateColumnItemText(block.id, colIdx, item.id, val)
                               )}
                             </div>
                           );
@@ -380,7 +441,10 @@ export const DocumentPaperPreview: React.FC<DocumentPaperPreviewProps> = ({
                   style={{
                     marginTop: Math.max(0, block.space_before_pt * ptScale),
                     marginBottom: Math.max(2, block.space_after_pt * ptScale),
-                    paddingLeft: block.style.align === "left" ? block.indent_left_pt * ptScale : 0,
+                    paddingLeft:
+                      block.style.align === "left" || block.style.align === "justify"
+                        ? block.indent_left_pt * ptScale
+                        : 0,
                     ...styleToCss(block.style, ptScale),
                   }}
                   onClick={(e) => {
@@ -391,8 +455,7 @@ export const DocumentPaperPreview: React.FC<DocumentPaperPreviewProps> = ({
                   {renderEditableTextOrRuns(
                     block,
                     isSel,
-                    (val) => onUpdateBlockText(block.id, val),
-                    Math.max(1, Math.ceil(block.text.length / 76))
+                    (val) => onUpdateBlockText(block.id, val)
                   )}
                 </div>
               );

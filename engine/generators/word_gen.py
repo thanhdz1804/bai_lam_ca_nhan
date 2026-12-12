@@ -161,8 +161,10 @@ def _add_paragraph_block(container, block: DocumentBlock) -> None:
     pf.space_before = Pt(max(0.0, block.space_before_pt))
     pf.space_after = Pt(max(0.0, block.space_after_pt))
     pf.line_spacing = max(1.0, min(1.5, block.line_spacing or 1.15))
-    if block.indent_left_pt > 0 and block.style.align == "left":
+    if block.indent_left_pt > 0 and block.style.align in ("left", "justify"):
         pf.left_indent = Pt(block.indent_left_pt)
+    if getattr(block, "first_line_indent_pt", 0.0) > 0 and block.style.align in ("left", "justify"):
+        pf.first_line_indent = Pt(block.first_line_indent_pt)
 
     if block.runs and len(block.runs) > 1:
         for idx, run_m in enumerate(block.runs):

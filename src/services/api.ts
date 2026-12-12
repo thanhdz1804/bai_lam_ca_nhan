@@ -55,21 +55,27 @@ async function parseError(res: Response): Promise<string> {
 }
 
 export async function fetchEngineHealth(): Promise<EngineHealth> {
-  const base = await getBaseUrl();
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1400);
-    const res = await fetch(`${base}/api/health`, { signal: controller.signal });
-    clearTimeout(timer);
-    if (res.ok) {
-      const data: EngineHealth = await res.json();
-      if (data.status === "ok") {
-        detectedMode = "desktop";
-        return { ...data, mode: "desktop" };
+  const isElectron = typeof window !== "undefined" && Boolean(window.desktopAPI?.isElectron);
+  const port = typeof window !== "undefined" ? window.location.port : "";
+  const canHaveBackend = isElectron || port === "5173" || port === "18421";
+
+  if (canHaveBackend) {
+    const base = await getBaseUrl();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1400);
+      const res = await fetch(`${base}/api/health`, { signal: controller.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data: EngineHealth = await res.json();
+        if (data.status === "ok") {
+          detectedMode = "desktop";
+          return { ...data, mode: "desktop" };
+        }
       }
+    } catch {
+      // No backend server -> Zero-Server Browser Mode!
     }
-  } catch {
-    // No backend server (e.g. hosted static Web App on GitHub Pages/Vercel) -> Zero-Server Browser Mode!
   }
 
   detectedMode = "browser";

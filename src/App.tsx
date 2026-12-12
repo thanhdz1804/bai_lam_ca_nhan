@@ -134,7 +134,16 @@ export default function App() {
           "success"
         );
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "Lỗi phân tích ảnh.", "error");
+        console.error("[DocClone] handleAnalyzeFile error:", err);
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : typeof err === "string" && err
+              ? err
+              : err && typeof err === "object" && "message" in err && (err as { message?: unknown }).message
+                ? String((err as { message?: unknown }).message)
+                : `Lỗi phân tích ảnh (${String(err)})`;
+        showToast(msg, "error");
       } finally {
         setBusyMessage(null);
       }
@@ -169,7 +178,14 @@ export default function App() {
       const file = await loadSampleImageFile(sample);
       await handleAnalyzeFile(file, 0);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể chạy ảnh mẫu.", "error");
+      console.error("[DocClone] handleRunSample error:", err);
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : typeof err === "string" && err
+            ? err
+            : `Không thể chạy ảnh mẫu (${String(err)})`;
+      showToast(msg, "error");
       setBusyMessage(null);
     }
   };

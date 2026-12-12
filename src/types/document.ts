@@ -63,6 +63,7 @@ export interface DocumentBlock {
   space_after_pt: number;
   line_spacing: number;
   indent_left_pt: number;
+  first_line_indent_pt?: number;
   table?: TableModel | null;
   line_color: string;
   line_thickness_pt: number;
